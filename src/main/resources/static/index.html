@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>El Ahorcado</title>
+  <style>
+    :root {
+      --fondo: #f6f4ef;
+      --tarjeta: #ffffff;
+      --texto: #1f2328;
+      --suave: #6b6f76;
+      --linea: #d9d6cf;
+      --acierto: #1a7f4b;
+      --fallo: #b42318;
+      --acento: #2f5bd3;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+      background: var(--fondo);
+      color: var(--texto);
+      display: flex;
+      justify-content: center;
+      padding: 32px 16px;
+    }
+    main {
+      width: 100%;
+      max-width: 640px;
+      background: var(--tarjeta);
+      border: 1px solid var(--linea);
+      border-radius: 12px;
+      padding: 28px;
+    }
+    header { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+    h1 { margin: 0; font-size: 1.6rem; }
+    button {
+      font: inherit;
+      cursor: pointer;
+      border-radius: 8px;
+      border: 1px solid var(--linea);
+      background: var(--tarjeta);
+      color: var(--texto);
+    }
+    button:focus-visible { outline: 2px solid var(--acento); outline-offset: 2px; }
+    #nueva { padding: 8px 14px; background: var(--acento); color: #fff; border-color: var(--acento); }
+    .tablero { display: grid; grid-template-columns: 180px 1fr; gap: 24px; align-items: center; margin: 24px 0; }
+    svg { width: 180px; height: 200px; }
+    svg .poste { stroke: var(--suave); stroke-width: 4; stroke-linecap: round; fill: none; }
+    svg .parte { stroke: var(--texto); stroke-width: 4; stroke-linecap: round; fill: none; visibility: hidden; }
+    svg .parte.visible { visibility: visible; }
+    #palabra {
+      font-family: ui-monospace, "SF Mono", Menlo, monospace;
+      font-size: 2rem;
+      letter-spacing: 0.15em;
+      word-break: break-all;
+      margin: 0 0 12px;
+    }
+    .datos { color: var(--suave); margin: 4px 0; }
+    #mensaje { min-height: 1.5em; font-weight: 600; margin: 8px 0 16px; }
+    #mensaje.ganada { color: var(--acierto); }
+    #mensaje.perdida, #mensaje.fallo { color: var(--fallo); }
+    #teclado { display: grid; grid-template-columns: repeat(9, 1fr); gap: 6px; }
+    #teclado button { padding: 10px 0; font-weight: 600; }
+    #teclado button.acierto { background: #e6f4ec; border-color: var(--acierto); color: var(--acierto); }
+    #teclado button.fallo { background: #fbeaea; border-color: var(--fallo); color: var(--fallo); }
+    #teclado button:disabled { cursor: default; opacity: 0.75; }
+    @media (max-width: 520px) {
+      .tablero { grid-template-columns: 1fr; justify-items: center; text-align: center; }
+      #teclado { grid-template-columns: repeat(7, 1fr); }
+    }
+  </style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>El Ahorcado</h1>
+    <button id="nueva" type="button">Nueva partida</button>
+  </header>
+
+  <section class="tablero">
+    <svg viewBox="0 0 180 200" role="img" aria-label="Dibujo del ahorcado">
+      <path class="poste" d="M20 190 H120 M50 190 V15 H120 V40"/>
+      <circle class="parte" cx="120" cy="58" r="18"/>
+      <path class="parte" d="M120 76 V130"/>
+      <path class="parte" d="M120 90 L95 112"/>
+      <path class="parte" d="M120 90 L145 112"/>
+      <path class="parte" d="M120 130 L98 165"/>
+      <path class="parte" d="M120 130 L142 165"/>
+    </svg>
+    <div>
+      <p id="palabra" aria-live="polite"></p>
+      <p class="datos">Intentos restantes: <strong id="intentos">6</strong></p>
+      <p class="datos">Letras usadas: <span id="usadas">ninguna</span></p>
+    </div>
+  </section>
+
+  <p id="mensaje" role="status"></p>
+  <div id="teclado" aria-label="Teclado"></div>
+</main>
+
+<script>
+  const ALFABETO = "ABCDEFGHIJKLMNÑOPQRSTUVWXYZ";
+  const SIN_TILDE = { "Á": "A", "É": "E", "Í": "I", "Ó": "O", "Ú": "U", "Ü": "U" };
+  let estado = null;
+
+  const teclado = document.getElementById("teclado");
+  for (const letra of ALFABETO) {
+    const boton = document.createElement("button");
+    boton.type = "button";
+    boton.textContent = letra;
+    boton.dataset.letra = letra;
+    boton.addEventListener("click", () => adivinar(letra));
+    teclado.appendChild(boton);
+  }
+
+  async function pedir(url, cuerpo) {
+    const respuesta = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: cuerpo ? JSON.stringify(cuerpo) : null
+    });
+    if (!respuesta.ok) throw new Error("Error del servidor: " + respuesta.status);
+    return respuesta.json();
+  }
+
+  async function nuevaPartida() {
+    pintar(await pedir("/api/partidas"));
+  }
+
+  async function adivinar(letra) {
+    if (!estado || estado.terminada) return;
+    pintar(await pedir(`/api/partidas/${estado.id}/intentos`, { letra }));
+  }
+
+  function pintar(nuevo) {
+    estado = nuevo;
+    document.getElementById("palabra").textContent =
+      estado.terminada ? estado.palabraSecreta.split("").join(" ") : estado.palabraOculta;
+    document.getElementById("intentos").textContent = estado.intentosRestantes;
+    document.getElementById("usadas").textContent =
+      estado.letrasAdivinadas.length ? estado.letrasAdivinadas.join(", ") : "ninguna";
+
+    const mensaje = document.getElementById("mensaje");
+    mensaje.textContent = estado.mensaje;
+    mensaje.className = estado.resultado === "GANADA" ? "ganada"
+      : estado.resultado === "PERDIDA" ? "perdida"
+      : estado.mensaje.startsWith("Lo siento") ? "fallo" : "";
+
+    document.querySelectorAll("svg .parte").forEach((parte, i) =>
+      parte.classList.toggle("visible", i < estado.partesDelCuerpo));
+
+    const letrasDeLaPalabra = new Set(
+      estado.palabraOculta.split(" ").filter(c => c !== "_").map(c => SIN_TILDE[c] || c));
+    teclado.querySelectorAll("button").forEach(boton => {
+      const letra = boton.dataset.letra;
+      const usada = estado.letrasAdivinadas.includes(letra);
+      boton.disabled = usada || estado.terminada;
+      boton.classList.toggle("acierto", usada && letrasDeLaPalabra.has(letra));
+      boton.classList.toggle("fallo", usada && !letrasDeLaPalabra.has(letra));
+    });
+  }
+
+  document.getElementById("nueva").addEventListener("click", nuevaPartida);
+  document.addEventListener("keydown", evento => {
+    if (evento.ctrlKey || evento.metaKey || evento.altKey) return;
+    const tecla = evento.key.toLocaleUpperCase("es");
+    const letra = SIN_TILDE[tecla] || tecla;
+    if (letra.length === 1 && ALFABETO.includes(letra)) adivinar(letra);
+  });
+
+  nuevaPartida().catch(error => {
+    document.getElementById("mensaje").textContent = "No se pudo iniciar la partida. " + error.message;
+  });
+</script>
+</body>
+</html>

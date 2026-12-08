@@ -1,0 +1,7 @@
+target
+.git
+.mvn
+mvnw
+mvnw.cmd
+.claude
+.DS_Store
